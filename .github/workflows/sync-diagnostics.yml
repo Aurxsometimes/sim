@@ -1,0 +1,41 @@
+name: SIM Sync diagnostics (counts only)
+
+# Run by hand to see how much data SIM Sync holds. Prints only counts - no IDs, names or
+# contents - because this repository's Action logs are public.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  counts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Count SIM Sync data
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          kv="$(curl -sS -H "$auth" "$base/storage/kv/namespaces?per_page=100" | jq -r '.result[] | select(.title=="sim-sync") | .id')"
+          echo "== First-version storage (KV) =="
+          keys="$(curl -sS -H "$auth" "$base/storage/kv/namespaces/$kv/keys?limit=1000" | jq -r '.result[].name')"
+          echo "user records:    $(echo "$keys" | grep -c '^user:' || true)"
+          echo "profile records: $(echo "$keys" | grep -c '^profile:' || true)"
+          n=0
+          for key in $(echo "$keys" | grep '^profile:'); do
+            n=$((n+1))
+            curl -sS -H "$auth" "$base/storage/kv/namespaces/$kv/values/$key" | jq -r --arg n "$n" \
+              '"profile #\($n): \(.loadouts // {} | length) loadouts, \([.loadouts // {} | .[] | select((.notes // "") | startswith("[dim-loadout-group]"))] | length) loadout-group records, \(.tags // {} | length) tags"'
+          done
+          echo "== Database (D1) =="
+          db="$(curl -sS -H "$auth" "$base/d1/database?name=sim-sync" | jq -r '.result[0].uuid')"
+          q() {
+            curl -sS -X POST -H "$auth" -H 'Content-Type: application/json' \
+              -d "{\"sql\":\"$1\"}" "$base/d1/database/$db/query" | jq -r '.result[0].results[0] | to_entries | map("\(.key)=\(.value)") | join(", ")'
+          }
+          q "SELECT count(*) AS users, sum(kv_copied) AS copied_from_kv FROM users"
+          q "SELECT count(*) AS loadouts, sum(data LIKE '%[dim-loadout-group]%') AS group_records FROM loadouts"
+          q "SELECT count(*) AS tags FROM tags"
