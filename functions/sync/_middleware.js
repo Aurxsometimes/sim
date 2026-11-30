@@ -1,5 +1,6 @@
-// Runs around every /sync/* request: CORS for the local install, errors as DIM-style JSON.
-import { HttpError, corsHeaders, json } from './_lib.js';
+// Runs around every /sync/* request: CORS for the local install, the database schema, and
+// errors as DIM-style JSON.
+import { HttpError, corsHeaders, ensureSchema, json } from './_lib.js';
 
 export async function onRequest(context) {
   const { request, env } = context;
@@ -10,9 +11,10 @@ export async function onRequest(context) {
 
   let response;
   try {
-    if (!env.SYNC) {
+    if (!env.DB) {
       throw new HttpError(503, 'NotConfigured', 'SIM Sync storage is not set up on this site');
     }
+    await ensureSchema(env);
     response = await context.next();
   } catch (e) {
     response =

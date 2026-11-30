@@ -1,35 +1,49 @@
 // GET /sync/export -> ExportResponse (everything SIM Sync has for you)
-import { json, loadProfile, loadUser, requireUser } from './_lib.js';
+import { getHashTags, getSettings, json, requireUser } from './_lib.js';
 
 export async function onRequestGet({ request, env }) {
   const auth = await requireUser(request, env);
-  const user = await loadUser(env, auth.sub);
-  const result = {
-    settings: user.settings,
-    loadouts: [],
-    tags: [],
-    itemHashTags: Object.values(user.itemHashTags),
-    triumphs: [],
-    searches: [],
-  };
-  for (const key of user.profiles) {
-    const [platformMembershipId, dv] = key.split(':');
-    const destinyVersion = Number(dv);
-    const profile = await loadProfile(env, platformMembershipId, destinyVersion);
-    for (const loadout of Object.values(profile.loadouts)) {
-      result.loadouts.push({ platformMembershipId, destinyVersion, loadout });
-    }
-    for (const annotation of Object.values(profile.tags)) {
-      result.tags.push({ platformMembershipId, destinyVersion, annotation });
-    }
-    if (profile.triumphs.length) {
-      result.triumphs.push({ platformMembershipId, triumphs: profile.triumphs });
-    }
+  const rows = async (sql) => (await env.DB.prepare(sql).bind(auth.sub).all()).results;
+
+  const triumphs = new Map();
+  for (const row of await rows(
+    `SELECT platform_id, record_hash FROM triumphs WHERE bungie_id = ?`,
+  )) {
+    triumphs.set(row.platform_id, [...(triumphs.get(row.platform_id) ?? []), row.record_hash]);
   }
-  for (const [dv, searches] of Object.entries(user.searches)) {
-    for (const search of searches) {
-      result.searches.push({ destinyVersion: Number(dv), search });
-    }
-  }
-  return json(result);
+
+  return json({
+    settings: await getSettings(env, auth.sub),
+    loadouts: (await rows(`SELECT platform_id, dv, data FROM loadouts WHERE bungie_id = ?`)).map(
+      (row) => ({
+        platformMembershipId: row.platform_id,
+        destinyVersion: row.dv,
+        loadout: JSON.parse(row.data),
+      }),
+    ),
+    tags: (await rows(`SELECT platform_id, dv, data FROM tags WHERE bungie_id = ?`)).map((row) => ({
+      platformMembershipId: row.platform_id,
+      destinyVersion: row.dv,
+      annotation: JSON.parse(row.data),
+    })),
+    itemHashTags: await getHashTags(env, auth.sub),
+    triumphs: [...triumphs].map(([platformMembershipId, hashes]) => ({
+      platformMembershipId,
+      triumphs: hashes,
+    })),
+    searches: (
+      await rows(
+        `SELECT dv, query, type, usage_count, saved, last_usage FROM searches WHERE bungie_id = ?`,
+      )
+    ).map((row) => ({
+      destinyVersion: row.dv,
+      search: {
+        query: row.query,
+        type: row.type,
+        usageCount: row.usage_count,
+        saved: Boolean(row.saved),
+        lastUsage: row.last_usage,
+      },
+    })),
+  });
 }

@@ -4,49 +4,56 @@ import { defaultSettings } from '@destinyitemmanager/dim-api-types';
 import {
   HttpError,
   checkProfile,
+  deleteLoadout,
   deleteSearch,
+  deleteTag,
   destinyVersionOf,
+  getHashTags,
+  getLoadouts,
+  getSearches,
+  getSettings,
+  getTags,
+  getTriumphs,
   isValidLoadout,
   json,
-  loadProfile,
-  loadUser,
-  mergeAnnotation,
+  mergeSettings,
+  putLoadout,
   readBody,
-  recordSearch,
   requireUser,
-  saveProfile,
-  saveUser,
+  setTriumph,
+  trimSearches,
+  updateHashTag,
+  updateTag,
+  upsertSearch,
 } from './_lib.js';
 
 export async function onRequestGet({ request, env }) {
   const auth = await requireUser(request, env);
   const params = new URL(request.url).searchParams;
   const components = new Set((params.get('components') ?? 'settings').split(','));
-  const platformMembershipId = params.get('platformMembershipId');
-  const destinyVersion = destinyVersionOf(params.get('destinyVersion'));
+  const platformId = params.get('platformMembershipId');
+  const dv = destinyVersionOf(params.get('destinyVersion'));
 
-  const user = await loadUser(env, auth.sub);
   const response = {};
   if (components.has('settings')) {
-    response.settings = { ...defaultSettings, ...user.settings };
+    response.settings = { ...defaultSettings, ...(await getSettings(env, auth.sub)) };
   }
   if (components.has('hashtags')) {
-    response.itemHashTags = Object.values(user.itemHashTags);
+    response.itemHashTags = await getHashTags(env, auth.sub);
   }
   if (components.has('searches')) {
-    response.searches = user.searches[destinyVersion] ?? [];
+    response.searches = await getSearches(env, auth.sub, dv);
   }
-  if (platformMembershipId) {
-    checkProfile(auth, platformMembershipId);
-    const profile = await loadProfile(env, platformMembershipId, destinyVersion);
+  if (platformId) {
+    checkProfile(auth, platformId);
     if (components.has('loadouts')) {
-      response.loadouts = Object.values(profile.loadouts);
+      response.loadouts = await getLoadouts(env, platformId, dv);
     }
     if (components.has('tags')) {
-      response.tags = Object.values(profile.tags);
+      response.tags = await getTags(env, platformId, dv);
     }
-    if (components.has('triumphs') && destinyVersion === 2) {
-      response.triumphs = profile.triumphs;
+    if (components.has('triumphs') && dv === 2) {
+      response.triumphs = await getTriumphs(env, platformId);
     }
   }
   return json(response);
@@ -54,120 +61,72 @@ export async function onRequestGet({ request, env }) {
 
 export async function onRequestPost({ request, env }) {
   const auth = await requireUser(request, env);
-  const {
-    platformMembershipId,
-    destinyVersion: dv,
-    updates,
-  } = await readBody(request, 1024 * 1024);
+  const { platformMembershipId, destinyVersion, updates } = await readBody(request, 1024 * 1024);
   if (!Array.isArray(updates)) {
     throw new HttpError(400, 'BadRequest', 'No updates');
   }
-  const destinyVersion = destinyVersionOf(dv);
-  if (platformMembershipId) {
-    checkProfile(auth, platformMembershipId);
+  const dv = destinyVersionOf(destinyVersion);
+  const platformId = platformMembershipId ? String(platformMembershipId) : undefined;
+  if (platformId) {
+    checkProfile(auth, platformId);
   }
-
-  const user = await loadUser(env, auth.sub);
-  const profile = platformMembershipId
-    ? await loadProfile(env, platformMembershipId, destinyVersion)
-    : undefined;
-  let userChanged = false;
-  let profileChanged = false;
-
   const needProfile = () => {
-    if (!profile) {
+    if (!platformId) {
       throw new Error('This update needs a platformMembershipId');
     }
-    profileChanged = true;
-    return profile;
+    return platformId;
   };
 
-  const results = updates.map(({ action, payload }) => {
+  // Updates are applied in order, each on its own row, so nothing else gets overwritten
+  const results = [];
+  for (const { action, payload } of updates) {
     try {
       switch (action) {
         case 'setting':
-          Object.assign(user.settings, payload);
-          userChanged = true;
+          await mergeSettings(env, auth.sub, payload);
           break;
-        case 'tag': {
-          const p = needProfile();
-          const merged = mergeAnnotation(p.tags[payload.id], payload);
-          if (merged) {
-            p.tags[payload.id] = merged;
-          } else {
-            delete p.tags[payload.id];
+        case 'tag':
+          await updateTag(env, auth.sub, needProfile(), dv, payload);
+          break;
+        case 'tag_cleanup':
+          if (payload.length) {
+            await env.DB.batch(payload.map((id) => deleteTag(env, needProfile(), dv, id)));
           }
           break;
-        }
-        case 'tag_cleanup': {
-          const p = needProfile();
-          for (const id of payload) {
-            delete p.tags[id];
-          }
+        case 'item_hash_tag':
+          await updateHashTag(env, auth.sub, payload);
           break;
-        }
-        case 'item_hash_tag': {
-          const merged = mergeAnnotation(user.itemHashTags[payload.hash], payload);
-          if (merged) {
-            user.itemHashTags[payload.hash] = merged;
-          } else {
-            delete user.itemHashTags[payload.hash];
-          }
-          userChanged = true;
-          break;
-        }
         case 'loadout':
           if (!isValidLoadout(payload)) {
             throw new Error('Not a valid loadout');
           }
-          needProfile().loadouts[payload.id] = payload;
+          await putLoadout(env, auth.sub, needProfile(), dv, payload).run();
           break;
         case 'delete_loadout':
-          delete needProfile().loadouts[payload];
+          await deleteLoadout(env, needProfile(), dv, payload).run();
           break;
-        case 'track_triumph': {
-          const p = needProfile();
-          const hash = Number(payload.recordHash);
-          p.triumphs = p.triumphs.filter((h) => h !== hash);
-          if (payload.tracked) {
-            p.triumphs.push(hash);
-          }
+        case 'track_triumph':
+          await setTriumph(env, auth.sub, needProfile(), payload.recordHash, payload.tracked).run();
           break;
-        }
         case 'search':
-          recordSearch(user, destinyVersion, payload, (s) => ({
-            usageCount: s.usageCount + 1,
-            lastUsage: Date.now(),
-          }));
-          userChanged = true;
+          await env.DB.batch([
+            upsertSearch(env, auth.sub, dv, payload, { used: true }),
+            trimSearches(env, auth.sub, dv),
+          ]);
           break;
         case 'save_search':
-          recordSearch(user, destinyVersion, payload, (s) => ({
-            saved: Boolean(payload.saved),
-            usageCount: Math.max(s.usageCount, 1),
-            lastUsage: s.lastUsage || Date.now(),
-          }));
-          userChanged = true;
+          await upsertSearch(env, auth.sub, dv, payload, { saved: Boolean(payload.saved) }).run();
           break;
         case 'delete_search':
-          deleteSearch(user, destinyVersion, payload);
-          userChanged = true;
+          await deleteSearch(env, auth.sub, dv, payload).run();
           break;
         default:
           throw new Error(`Unknown update ${action}`);
       }
-      return { status: 'Success' };
+      results.push({ status: 'Success' });
     } catch (e) {
-      return { status: 'InvalidArgument', message: String(e?.message ?? e) };
+      results.push({ status: 'InvalidArgument', message: String(e?.message ?? e) });
     }
-  });
-
-  if (profileChanged) {
-    userChanged =
-      (await saveProfile(env, user, platformMembershipId, destinyVersion, profile)) || userChanged;
-  }
-  if (userChanged) {
-    await saveUser(env, auth.sub, user);
   }
   return json({ results });
 }

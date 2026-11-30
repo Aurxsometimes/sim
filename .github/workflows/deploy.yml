@@ -66,10 +66,12 @@ jobs:
           if [ -n "$big" ]; then echo "::error::Files over Cloudflare's 25 MB limit: $big"; exit 1; fi
 
       - name: Set up storage for short links and SIM Sync
-        # Finds or creates two KV namespaces and connects them to the site's functions (functions/):
-        #   sim-shares -> SHARES (short loadout links), sim-sync -> SYNC (SIM Sync)
-        # If the token can't use KV, the site still deploys; sharing then falls back to longer
-        # links and the site saves data in each browser.
+        # Finds or creates storage and connects it to the site's functions (functions/):
+        #   KV sim-shares -> SHARES (short loadout links)
+        #   D1 sim-sync   -> DB     (SIM Sync's database)
+        #   KV sim-sync   -> SYNC   (SIM Sync's first version; copied into D1 on first sign-in)
+        # Needs the Cloudflare token to have 'Workers KV Storage: Edit' and 'D1: Edit'. Without
+        # them the site still deploys, with short links and/or SIM Sync off.
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -87,11 +89,24 @@ jobs:
             fi
             echo "$id"
           }
+          d1api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database"
+          database() {
+            local id
+            id="$(curl -sS -H "$auth" "$d1api?name=$1" | jq -r --arg n "$1" '.result // [] | .[] | select(.name==$n) | .uuid' | head -n1)"
+            if [ -z "$id" ]; then
+              id="$(curl -sS -X POST -H "$auth" -H 'Content-Type: application/json' -d "{\"name\":\"$1\"}" "$d1api" | jq -r '.result.uuid // empty')"
+            fi
+            echo "$id"
+          }
           shares="$(namespace sim-shares)"
           sync="$(namespace sim-sync)"
+          db="$(database sim-sync)"
           if [ -z "$shares" ] || [ -z "$sync" ]; then
             echo "::warning::Short links and SIM Sync are off: the Cloudflare token needs 'Workers KV Storage: Edit'."
             exit 0
+          fi
+          if [ -z "$db" ]; then
+            echo "::warning::SIM Sync is off: the Cloudflare token needs 'D1: Edit'. The site saves data in each browser until then."
           fi
           cat > wrangler.toml <<EOF
           name = "$CLOUDFLARE_PROJECT"
@@ -109,7 +124,16 @@ jobs:
           binding = "SYNC"
           id = "$sync"
           EOF
-          echo "Short links use KV namespace $shares; SIM Sync uses $sync"
+          if [ -n "$db" ]; then
+            {
+              echo ''
+              echo '[[d1_databases]]'
+              echo 'binding = "DB"'
+              echo 'database_name = "sim-sync"'
+              echo "database_id = \"$db\""
+            } >> wrangler.toml
+          fi
+          echo "Short links: KV $shares. SIM Sync: D1 ${db:-(none)}, first-version KV $sync"
 
       - name: Upload to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
