@@ -2,18 +2,25 @@ import {
   FatalTokenError,
   getActiveToken as getBungieToken,
 } from 'app/bungie-api/authenticated-fetch';
-import { usesStoredKeys } from 'app/bungie-api/bungie-api-utils';
+import { API_KEY as BUNGIE_API_KEY, usesStoredKeys } from 'app/bungie-api/bungie-api-utils';
 import { dedupePromise } from 'app/utils/promises';
 import { HttpClientConfig } from 'bungie-api-ts/http';
 
-const DIM_API_HOST = 'https://api.destinyitemmanager.com';
-export const API_KEY = usesStoredKeys ? localStorage.getItem('dimApiKey')! : $DIM_API_KEY;
-
 /**
- * Whether this build can use DIM Sync at all. SIM's public website has no DIM Sync key (DIM only
- * lets you self-register keys for local addresses), so it runs in local-only mode: tags,
- * loadouts and loadout groups are saved in the browser instead.
+ * SIM's website has no DIM Sync key (DIM only lets you self-register keys for local addresses),
+ * so it syncs with SIM Sync instead: the same API, served by the website itself (functions/sync).
+ * The local install keeps using DIM Sync with the keys saved on its /developer page.
  */
+export const usingSimSync = !usesStoredKeys && !$DIM_API_KEY;
+
+const DIM_API_HOST = usingSimSync
+  ? `${window.location.origin}${$PUBLIC_PATH}sync`
+  : 'https://api.destinyitemmanager.com';
+export const API_KEY = usesStoredKeys
+  ? localStorage.getItem('dimApiKey')!
+  : $DIM_API_KEY || (usingSimSync ? 'sim-sync' : '');
+
+/** Whether this build can sync at all (DIM Sync or SIM Sync). */
 export const dimSyncAvailable = Boolean(API_KEY);
 
 const localStorageKey = 'dimApiToken';
@@ -157,6 +164,8 @@ export interface AuthTokenRequest {
   bungieAccessToken: string;
   /** The user's Bungie.net membership ID */
   membershipId: string;
+  /** SIM Sync only: the Bungie API key for this page's Bungie app */
+  bungieApiKey?: string;
 }
 
 const refreshToken = dedupePromise(async () => {
@@ -164,6 +173,9 @@ const refreshToken = dedupePromise(async () => {
   const authRequest: AuthTokenRequest = {
     bungieAccessToken: bungieToken.accessToken.value,
     membershipId: bungieToken.bungieMembershipId,
+    // SIM Sync checks the login with Bungie, which needs the API key of the Bungie app that
+    // issued it (the public key that's in the page already)
+    ...(usingSimSync && { bungieApiKey: BUNGIE_API_KEY }),
   };
   try {
     const authToken = await unauthenticatedApi<DimAuthToken>({

@@ -10,6 +10,7 @@ import { showNotification } from 'app/notifications/notifications';
 import { Settings, initialSettingsState } from 'app/settings/initial-settings';
 import { readyResolve } from 'app/settings/settings';
 import { refresh$ } from 'app/shell/refresh-events';
+import { exportLocalData } from 'app/storage/export-data';
 import { get, set } from 'app/storage/idb-keyval';
 import { observe } from 'app/store/observerMiddleware';
 import { RootState, ThunkResult } from 'app/store/types';
@@ -25,6 +26,7 @@ import {
   deleteAllData,
   getDimApiProfile,
   getGlobalSettings,
+  importData,
   postUpdates,
 } from '../dim-api/dim-api';
 import { promptForApiPermission } from './api-permission-prompt';
@@ -41,11 +43,14 @@ import {
   profileLoadedFromIDB,
   setApiPermissionGranted,
 } from './basic-actions';
-import { dimSyncAvailable } from './dim-api-helper';
+import { dimSyncAvailable, usingSimSync } from './dim-api-helper';
 import { DimApiState } from './reducer';
 import { apiPermissionGrantedSelector, makeProfileKeyFromAccount } from './selectors';
 
 const TAG = 'dim sync';
+
+/** Set once this browser's data has been uploaded to SIM Sync (website only). */
+const SIM_SYNC_SETUP_KEY = 'sim-sync-setup';
 
 const installApiPermissionObserver = once(<D extends Dispatch>(dispatch: D) => {
   // Observe API permission and reflect it into local storage
@@ -209,8 +214,33 @@ export function loadDimApiData(
       return;
     }
 
-    // Show a prompt if the user has not said one way or another whether they want to use the API
     const hasBungieToken = Boolean(getToken());
+
+    // SIM Sync: the first time the website connects, upload what this browser saved before SIM
+    // Sync existed (otherwise turning sync on would replace it), then turn sync on.
+    if (usingSimSync && hasBungieToken && !localStorage.getItem(SIM_SYNC_SETUP_KEY)) {
+      await profileFromIDB;
+      try {
+        const local = await dispatch(exportLocalData());
+        if (
+          local.loadouts.length ||
+          local.tags.length ||
+          local.itemHashTags.length ||
+          local.searches.length ||
+          local.triumphs.some((t) => t.triumphs.length)
+        ) {
+          infoLog(TAG, 'Uploading data saved in this browser to SIM Sync');
+          await importData(local);
+        }
+        localStorage.setItem(SIM_SYNC_SETUP_KEY, 'true');
+        dispatch(setApiPermissionGranted(true));
+      } catch (e) {
+        // Leave sync as it was; we'll try again next time
+        errorLog(TAG, "Couldn't set up SIM Sync", e);
+      }
+    }
+
+    // Show a prompt if the user has not said one way or another whether they want to use the API
     if (getState().dimApi.apiPermissionGranted === null && hasBungieToken && dimSyncAvailable) {
       waitingForApiPermission = true;
       try {

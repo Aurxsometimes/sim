@@ -65,23 +65,32 @@ jobs:
           big="$(find dist -type f -size +25M)"
           if [ -n "$big" ]; then echo "::error::Files over Cloudflare's 25 MB limit: $big"; exit 1; fi
 
-      - name: Set up storage for short loadout links
-        # Finds or creates the "sim-shares" KV namespace and connects it to the site's functions
-        # (functions/). If the token can't use KV, the site still deploys; sharing then falls
-        # back to longer self-contained links.
+      - name: Set up storage for short links and SIM Sync
+        # Finds or creates two KV namespaces and connects them to the site's functions (functions/):
+        #   sim-shares -> SHARES (short loadout links), sim-sync -> SYNC (SIM Sync)
+        # If the token can't use KV, the site still deploys; sharing then falls back to longer
+        # links and the site saves data in each browser.
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_PROJECT: ${{ vars.CLOUDFLARE_PROJECT }}
+          # SIM Sync checks Bungie.net logins with the site's Bungie app key (already public in the page)
+          WEB_API_KEY: ${{ secrets.WEB_API_KEY }}
         run: |
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
           auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-          id="$(curl -sS -H "$auth" "$api?per_page=100" | jq -r '.result // [] | .[] | select(.title=="sim-shares") | .id' | head -n1)"
-          if [ -z "$id" ]; then
-            id="$(curl -sS -X POST -H "$auth" -H 'Content-Type: application/json' -d '{"title":"sim-shares"}' "$api" | jq -r '.result.id // empty')"
-          fi
-          if [ -z "$id" ]; then
-            echo "::warning::Short loadout links are off: the Cloudflare token needs 'Workers KV Storage: Edit'. Sharing uses longer links until then."
+          namespace() {
+            local id
+            id="$(curl -sS -H "$auth" "$api?per_page=100" | jq -r --arg t "$1" '.result // [] | .[] | select(.title==$t) | .id' | head -n1)"
+            if [ -z "$id" ]; then
+              id="$(curl -sS -X POST -H "$auth" -H 'Content-Type: application/json' -d "{\"title\":\"$1\"}" "$api" | jq -r '.result.id // empty')"
+            fi
+            echo "$id"
+          }
+          shares="$(namespace sim-shares)"
+          sync="$(namespace sim-sync)"
+          if [ -z "$shares" ] || [ -z "$sync" ]; then
+            echo "::warning::Short links and SIM Sync are off: the Cloudflare token needs 'Workers KV Storage: Edit'."
             exit 0
           fi
           cat > wrangler.toml <<EOF
@@ -89,11 +98,18 @@ jobs:
           pages_build_output_dir = "dist"
           compatibility_date = "2025-01-01"
 
+          [vars]
+          BUNGIE_API_KEY = "$WEB_API_KEY"
+
           [[kv_namespaces]]
           binding = "SHARES"
-          id = "$id"
+          id = "$shares"
+
+          [[kv_namespaces]]
+          binding = "SYNC"
+          id = "$sync"
           EOF
-          echo "Short loadout links use KV namespace $id"
+          echo "Short links use KV namespace $shares; SIM Sync uses $sync"
 
       - name: Upload to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3

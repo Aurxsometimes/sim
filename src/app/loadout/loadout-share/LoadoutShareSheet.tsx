@@ -1,6 +1,6 @@
 import { DestinyAccount } from 'app/accounts/destiny-account';
 import { createLoadoutShare } from 'app/dim-api/dim-api';
-import { dimSyncAvailable } from 'app/dim-api/dim-api-helper';
+import { dimSyncAvailable, usingSimSync } from 'app/dim-api/dim-api-helper';
 import Sheet from 'app/dim-ui/Sheet';
 import UserGuideLink from 'app/dim-ui/UserGuideLink';
 import { t } from 'app/i18next-t';
@@ -38,7 +38,7 @@ export default function LoadoutShareSheet({
         const apiLoadout = convertDimLoadoutToApiLoadout(loadout);
         const shareUrl =
           loadoutShares.get(loadout) ??
-          (dimSyncAvailable
+          (dimSyncAvailable && !usingSimSync
             ? await createLoadoutShare(account.membershipId, apiLoadout)
             : // Without DIM Sync there are no dim.gg links, so the website stores it for a
               // short sim link instead (or the loadout goes in the link itself as a fallback)
