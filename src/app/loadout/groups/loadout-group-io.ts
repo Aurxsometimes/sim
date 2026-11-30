@@ -21,6 +21,8 @@ const EXPORT_VERSION = 1;
 interface ExportedGroup {
   name: string;
   classType: DestinyClass;
+  /** The character the group belonged to (imports go back there when it exists) */
+  characterId?: string;
   /** Keyed by 0-based in-game slot index */
   slots: Record<string, Omit<ApiLoadout, 'id' | 'notes' | 'createdAt' | 'lastUpdatedAt'>>;
 }
@@ -62,6 +64,7 @@ export function exportLoadoutGroups(groups: LoadoutGroup[]): LoadoutGroupsExport
     groups: groups.map((group) => ({
       name: group.name,
       classType: group.header.classType,
+      characterId: group.characterId,
       slots: Object.fromEntries(
         [...group.slots.entries()]
           .sort(([a], [b]) => a - b)
@@ -121,6 +124,7 @@ export function parseDimLoadoutGroupsExport(data: unknown): ImportedGroup[] {
     return {
       name: group.name,
       classType: group.classType ?? DestinyClass.Unknown,
+      characterId: typeof group.characterId === 'string' ? group.characterId : undefined,
       slots,
     };
   });

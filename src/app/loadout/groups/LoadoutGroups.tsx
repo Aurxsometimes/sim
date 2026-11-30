@@ -390,11 +390,11 @@ function LoadoutGroupsPage() {
         <button
           type="button"
           className="dim-button"
-          disabled={groups.length === 0}
-          title={`Export every group for ${selectedStore.name} to a file`}
-          onClick={() => handleExport(groups)}
+          disabled={allGroups.length === 0}
+          title="Export every group, for all characters, to one file (Import puts each back on its character)"
+          onClick={() => handleExport(allGroups)}
         >
-          <AppIcon icon={shareIcon} /> Export all
+          <AppIcon icon={shareIcon} /> Export all characters
         </button>
         <span className={styles.hint}>
           <AppIcon icon={dragHandleIcon} /> Drag a card's handle to change its rank · Click a group

@@ -21,6 +21,7 @@ import { RootState, ThunkResult } from 'app/store/types';
 import { chainComparator, compareBy } from 'app/utils/comparators';
 import { errorMessage } from 'app/utils/errors';
 import { Observable } from 'app/utils/observable';
+import { DestinyClass } from 'bungie-api-ts/destiny2';
 import { createSelector } from 'reselect';
 import { deleteLoadout, updateLoadout } from '../actions';
 import { inGameLoadoutDeleted, inGameLoadoutUpdated } from '../ingame/actions';
@@ -178,7 +179,15 @@ export function importTargetStore(
   fallbackCharacterId: string,
 ): DimStore {
   const original = group.characterId ? getStore(stores, group.characterId) : undefined;
-  return original && !original.isVault ? original : getStore(stores, fallbackCharacterId)!;
+  if (original && !original.isVault) {
+    return original;
+  }
+  // Otherwise a character of the same class, if the group is class-specific
+  const fallback = getStore(stores, fallbackCharacterId)!;
+  if (group.classType === DestinyClass.Unknown || fallback.classType === group.classType) {
+    return fallback;
+  }
+  return stores.find((s) => !s.isVault && s.classType === group.classType) ?? fallback;
 }
 
 /**
