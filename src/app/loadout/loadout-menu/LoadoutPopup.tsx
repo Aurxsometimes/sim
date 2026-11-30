@@ -47,6 +47,7 @@ import {
   engramIcon,
   faList,
   faRandom,
+  faWindowClose,
   levellingIcon,
   rightArrowIcon,
   searchIcon,
@@ -56,6 +57,7 @@ import {
 import { querySelector, useIsPhonePortrait } from 'app/shell/selectors';
 import { useThunkDispatch } from 'app/store/thunk-dispatch';
 import { RootState, ThunkResult } from 'app/store/types';
+import { MODS_AND_ORNAMENTS, stripSockets } from 'app/strip-sockets/strip-sockets-actions';
 import { queueAction } from 'app/utils/action-queue';
 import { emptyArray } from 'app/utils/empty';
 import { errorMessage } from 'app/utils/errors';
@@ -253,6 +255,17 @@ export default function LoadoutPopup({
               </span>
             </li>
           ))}
+
+        {!filteringLoadouts && dimStore.isVault && dimStore.destinyVersion === 2 && (
+          <li className={styles.menuItem}>
+            <span onClick={() => stripSockets('is:invault', MODS_AND_ORNAMENTS)}>
+              <AppIcon icon={faWindowClose} />
+              <span>
+                Remove all mods & ornaments <span className={styles.note}>(vault items)</span>
+              </span>
+            </span>
+          </li>
+        )}
 
         {!filteringLoadouts && (
           <li>

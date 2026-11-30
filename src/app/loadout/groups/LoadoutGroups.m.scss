@@ -191,3 +191,13 @@ button.tile {
   flex-direction: column;
   gap: 4px;
 }
+
+.sharedBadge {
+  color: var(--theme-accent-primary);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.sharedOn {
+  color: var(--theme-accent-primary) !important;
+}

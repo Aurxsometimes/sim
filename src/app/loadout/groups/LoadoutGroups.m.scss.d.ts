@@ -17,6 +17,8 @@ interface CssExports {
   'hint': string;
   'page': string;
   'progress': string;
+  'sharedBadge': string;
+  'sharedOn': string;
   'slotNumber': string;
   'spacer': string;
   'tile': string;

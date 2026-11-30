@@ -44,12 +44,18 @@ import {
   parseLoadoutGroupMeta,
 } from './loadout-group-metadata';
 
-/** A saved set of in-game loadouts for one character. */
+/** A saved set of in-game loadouts for one character, or for every character of a class. */
 export interface LoadoutGroup {
   id: string;
+  /**
+   * The character the group is for. For a shared group, this is the character it's being
+   * viewed from (see groupsForStore), so applying it writes to that character.
+   */
   characterId: string;
   name: string;
   rank: number;
+  /** Shared with every character of the same class (header.classType). */
+  shared: boolean;
   /** The hidden DIM loadout that stores this group's name/rank. */
   header: Loadout;
   /** Filled slots, keyed by 0-based in-game loadout slot index. */
@@ -72,6 +78,7 @@ export const loadoutGroupsSelector = createSelector(
           characterId: meta.characterId,
           name: meta.name,
           rank: meta.rank,
+          shared: Boolean(meta.shared),
           header: loadout,
           slots: new Map(),
         });
@@ -91,6 +98,23 @@ export const loadoutGroupsSelector = createSelector(
     );
   },
 );
+
+/**
+ * The groups to show for a character: its own groups plus groups shared with its class.
+ * Shared groups are returned as seen from this character, so actions on them (apply,
+ * overwrite from in-game, etc.) use this character.
+ */
+export function groupsForStore(groups: LoadoutGroup[], store: DimStore): LoadoutGroup[] {
+  const result: LoadoutGroup[] = [];
+  for (const group of groups) {
+    if (group.shared && group.header.classType === store.classType) {
+      result.push(group.characterId === store.id ? group : { ...group, characterId: store.id });
+    } else if (!group.shared && group.characterId === store.id) {
+      result.push(group);
+    }
+  }
+  return result;
+}
 
 /** The in-game loadout identifiers (name/color/icon) stored on a slot. */
 export function slotIdentifiers(loadout: Loadout): InGameLoadoutIdentifiers | undefined {
@@ -156,12 +180,15 @@ function saveNewGroup(
   characterId: string,
   name: string,
   slots: Map<number, Loadout>,
+  shared = false,
 ): ThunkResult<string> {
   return async (dispatch, getState) => {
     const store = getStore(storesSelector(getState()), characterId)!;
     const groupId = globalThis.crypto.randomUUID();
     const rank = nextRank(loadoutGroupsSelector(getState()));
-    dispatch(updateLoadout(makeHeader({ groupId, characterId, name, rank }, store.classType)));
+    dispatch(
+      updateLoadout(makeHeader({ groupId, characterId, name, rank, shared }, store.classType)),
+    );
     for (const [slot, loadout] of slots) {
       dispatch(updateLoadout(makeSlotRecord(groupId, slot, loadout)));
     }
@@ -226,7 +253,7 @@ export function importGroups(
         }
         slots.set(slot, loadout);
       }
-      await dispatch(saveNewGroup(store.id, group.name, slots));
+      await dispatch(saveNewGroup(store.id, group.name, slots, Boolean(group.shared)));
     }
     return warnings;
   };
@@ -249,7 +276,8 @@ export function createEmptyGroup(characterId: string, name: string): ThunkResult
 
 /** Make a copy of an existing group. */
 export function duplicateGroup(group: LoadoutGroup, name: string): ThunkResult<string> {
-  return async (dispatch) => dispatch(saveNewGroup(group.characterId, name, group.slots));
+  return async (dispatch) =>
+    dispatch(saveNewGroup(group.characterId, name, group.slots, group.shared));
 }
 
 export function renameGroup(group: LoadoutGroup, name: string): ThunkResult {
@@ -257,9 +285,38 @@ export function renameGroup(group: LoadoutGroup, name: string): ThunkResult {
     dispatch(
       updateLoadout(
         makeHeader(
-          { groupId: group.id, characterId: group.characterId, name, rank: group.rank },
+          {
+            groupId: group.id,
+            characterId: group.characterId,
+            name,
+            rank: group.rank,
+            shared: group.shared,
+          },
           group.header.classType,
           group.header,
+        ),
+      ),
+    );
+  };
+}
+
+/**
+ * Share a group with every character of its class, or make it belong only to `characterId`
+ * again.
+ */
+export function setGroupShared(
+  group: LoadoutGroup,
+  shared: boolean,
+  characterId: string,
+): ThunkResult {
+  return async (dispatch, getState) => {
+    const store = getStore(storesSelector(getState()), characterId)!;
+    dispatch(
+      updateLoadout(
+        makeHeader(
+          { groupId: group.id, characterId, name: group.name, rank: group.rank, shared },
+          store.classType,
+          { ...group.header, classType: store.classType },
         ),
       ),
     );
@@ -283,7 +340,13 @@ export function reorderGroups(orderedGroups: LoadoutGroup[]): ThunkResult {
         dispatch(
           updateLoadout(
             makeHeader(
-              { groupId: group.id, characterId: group.characterId, name: group.name, rank },
+              {
+                groupId: group.id,
+                characterId: group.characterId,
+                name: group.name,
+                rank,
+                shared: group.shared,
+              },
               group.header.classType,
               group.header,
             ),

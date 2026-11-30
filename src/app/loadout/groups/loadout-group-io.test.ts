@@ -20,6 +20,7 @@ const group: LoadoutGroup = {
   characterId: 'c',
   name: 'Gos',
   rank: 0,
+  shared: false,
   header: { ...makeLoadout('Gos', '0'), items: [] },
   slots: new Map([
     [0, makeLoadout('Raid', '111')],

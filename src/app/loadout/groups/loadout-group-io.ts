@@ -23,6 +23,8 @@ interface ExportedGroup {
   classType: DestinyClass;
   /** The character the group belonged to (imports go back there when it exists) */
   characterId?: string;
+  /** Shared with every character of the class */
+  shared?: boolean;
   /** Keyed by 0-based in-game slot index */
   slots: Record<string, Omit<ApiLoadout, 'id' | 'notes' | 'createdAt' | 'lastUpdatedAt'>>;
 }
@@ -41,6 +43,8 @@ export interface ImportedGroup {
   classType: DestinyClass;
   /** Where the group came from, if the file says. Imports go back to this character when it exists. */
   characterId?: string;
+  /** Shared with every character of the class */
+  shared?: boolean;
   /** Slots already in DIM loadout format (DIM exports). */
   slots: Map<number, Loadout>;
   /**
@@ -65,6 +69,7 @@ export function exportLoadoutGroups(groups: LoadoutGroup[]): LoadoutGroupsExport
       name: group.name,
       classType: group.header.classType,
       characterId: group.characterId,
+      shared: group.shared || undefined,
       slots: Object.fromEntries(
         [...group.slots.entries()]
           .sort(([a], [b]) => a - b)
@@ -125,6 +130,7 @@ export function parseDimLoadoutGroupsExport(data: unknown): ImportedGroup[] {
       name: group.name,
       classType: group.classType ?? DestinyClass.Unknown,
       characterId: typeof group.characterId === 'string' ? group.characterId : undefined,
+      shared: group.shared === true,
       slots,
     };
   });

@@ -16,6 +16,11 @@ export interface LoadoutGroupHeaderMeta {
   characterId: string;
   name: string;
   rank: number;
+  /**
+   * Shared with every character of the group's class (e.g. all Warlocks).
+   * `characterId` is then just the character that last edited it.
+   */
+  shared?: boolean;
 }
 
 export interface LoadoutGroupSlotMeta {

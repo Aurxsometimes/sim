@@ -40,6 +40,7 @@ export default function LoadoutGroupDetail({
   onExport,
   onOverwriteFromInGame,
   onDuplicate,
+  onToggleShared,
   onDelete,
 }: {
   group: LoadoutGroup;
@@ -59,6 +60,7 @@ export default function LoadoutGroupDetail({
   onExport: () => void;
   onOverwriteFromInGame: () => void;
   onDuplicate: () => void;
+  onToggleShared: () => void;
   onDelete: () => void;
 }) {
   const dispatch = useThunkDispatch();
@@ -124,6 +126,13 @@ export default function LoadoutGroupDetail({
   ];
 
   const shareOptions: Option[] = [
+    {
+      key: 'shared',
+      content: group.shared
+        ? `Stop sharing with other ${store.className}s`
+        : `Share with all your ${store.className}s`,
+      onSelected: onToggleShared,
+    },
     { key: 'export', content: 'Export this group to a file', onSelected: onExport },
   ];
 

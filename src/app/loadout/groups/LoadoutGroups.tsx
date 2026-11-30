@@ -18,6 +18,7 @@ import {
   downloadIcon,
   dragHandleIcon,
   editIcon,
+  globeIcon,
   plusIcon,
   saveIcon,
   shareIcon,
@@ -52,10 +53,12 @@ import {
   createGroupFromInGame,
   deleteGroup,
   duplicateGroup,
+  groupsForStore,
   loadoutGroupsSelector,
   renameGroup,
   reorderGroups,
   replaceInGameLoadout,
+  setGroupShared,
   slotIdentifiers,
   updateGroupFromInGame,
 } from './loadout-groups';
@@ -94,9 +97,10 @@ function LoadoutGroupsPage() {
   );
   const allGroups = useSelector(loadoutGroupsSelector);
   const groups = useMemo(
-    () => allGroups.filter((g) => g.characterId === selectedStore.id),
-    [allGroups, selectedStore.id],
+    () => groupsForStore(allGroups, selectedStore),
+    [allGroups, selectedStore],
   );
+  const classPlural = `${selectedStore.className}s`;
 
   const [confirmDialog, confirm] = useConfirm();
   const [promptDialog, prompt] = usePrompt();
@@ -164,6 +168,26 @@ function LoadoutGroupsPage() {
       )
     ) {
       await dispatch(updateGroupFromInGame(group));
+    }
+  };
+
+  const handleToggleShared = async (group: LoadoutGroup) => {
+    if (group.shared) {
+      if (
+        await confirm(
+          `Stop sharing "${group.name}"? It will only show on ${selectedStore.name} (your other ${classPlural} won't see it).`,
+          { okLabel: 'Stop sharing' },
+        )
+      ) {
+        await dispatch(setGroupShared(group, false, selectedStore.id));
+      }
+    } else {
+      await dispatch(setGroupShared(group, true, selectedStore.id));
+      showNotification({
+        type: 'success',
+        title: `"${group.name}" is shared with all your ${classPlural}`,
+        body: 'Pick another character of this class to see and apply it there.',
+      });
     }
   };
 
@@ -360,6 +384,7 @@ function LoadoutGroupsPage() {
           onExport={() => handleExport([openedGroup])}
           onOverwriteFromInGame={() => handleUpdateFromInGame(openedGroup)}
           onDuplicate={() => handleDuplicate(openedGroup)}
+          onToggleShared={() => handleToggleShared(openedGroup)}
           onDelete={async () => {
             if (await handleDelete(openedGroup)) {
               setOpenGroup(undefined);
@@ -465,6 +490,11 @@ function LoadoutGroupsPage() {
               >
                 {group.name}
               </button>
+              {group.shared && (
+                <span className={styles.sharedBadge} title={`Shared with all your ${classPlural}`}>
+                  <AppIcon icon={globeIcon} />
+                </span>
+              )}
             </div>
             <div className={styles.tiles}>
               {Array.from({ length: slotCount }, (_, slot) => {
@@ -525,6 +555,18 @@ function LoadoutGroupsPage() {
                 onClick={() => handleDuplicate(group)}
               >
                 <AppIcon icon={copyIcon} />
+              </button>
+              <button
+                type="button"
+                className={clsx('dim-button', { [styles.sharedOn]: group.shared })}
+                title={
+                  group.shared
+                    ? `Shared with all your ${classPlural} - click to keep it on ${selectedStore.name} only`
+                    : `Share with all your ${classPlural}`
+                }
+                onClick={() => handleToggleShared(group)}
+              >
+                <AppIcon icon={globeIcon} />
               </button>
               <button
                 type="button"

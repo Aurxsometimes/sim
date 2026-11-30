@@ -134,7 +134,8 @@ export default function StripSockets() {
   const dispatch = useThunkDispatch();
   const [state, stripDispatch] = useReducer(reducer, { tag: 'selecting' });
   const [selectedSockets, setSelectedSockets] = useState<StripAction[]>([]);
-  const query = useSubscription(stripSocketsQuery$);
+  const request = useSubscription(stripSocketsQuery$);
+  const query = request?.query;
 
   const isChoosing = state.tag === 'selecting';
 
@@ -191,7 +192,13 @@ export default function StripSockets() {
 
   let contents, footer;
   if (state.tag === 'selecting') {
-    contents = <StripSocketsChoose query={query} reportSockets={setSelectedSockets} />;
+    contents = (
+      <StripSocketsChoose
+        query={query}
+        preselect={request?.preselect}
+        reportSockets={setSelectedSockets}
+      />
+    );
 
     footer = (
       <button
@@ -290,16 +297,18 @@ function StripSocketsProcess({
 
 function StripSocketsChoose({
   query,
+  preselect,
   reportSockets,
 }: {
   query: string;
+  preselect?: SocketKind[];
   reportSockets: (sockets: StripAction[]) => void;
 }) {
   const defs = useD2Definitions()!;
   const destiny2CoreSettings = useSelector(destiny2CoreSettingsSelector)!;
   const allItems = useSelector(allItemsSelector);
   const filterFactory = useSelector(filterFactorySelector);
-  const [activeKinds, setActiveKinds] = useState<SocketKind[]>([]);
+  const [activeKinds, setActiveKinds] = useState<SocketKind[]>(preselect ?? []);
 
   const socketKinds = useMemo(() => {
     if (!query) {

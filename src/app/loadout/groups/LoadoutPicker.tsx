@@ -13,7 +13,7 @@ import { InGameLoadoutIconFromIdentifiers } from '../ingame/InGameLoadoutIcon';
 import { Loadout } from '../loadout-types';
 import { loadoutsForClassTypeSelector } from '../loadouts-selector';
 import * as styles from './LoadoutPicker.m.scss';
-import { loadoutGroupsSelector, slotIdentifiers } from './loadout-groups';
+import { groupsForStore, loadoutGroupsSelector, slotIdentifiers } from './loadout-groups';
 
 interface PickerEntry {
   key: string;
@@ -77,8 +77,8 @@ export default function LoadoutPicker({
     const result: PickerSection[] = [];
 
     // Slots from saved loadout groups for this character
-    for (const group of groups) {
-      if (group.characterId !== store.id || group.id === excludeGroupId || !group.slots.size) {
+    for (const group of groupsForStore(groups, store)) {
+      if (group.id === excludeGroupId || !group.slots.size) {
         continue;
       }
       result.push({
@@ -148,7 +148,7 @@ export default function LoadoutPicker({
       );
     }
     return result;
-  }, [dimLoadouts, groups, store.id, excludeGroupId]);
+  }, [dimLoadouts, groups, store, excludeGroupId]);
 
   const q = query.trim().toLowerCase();
   const filtered = q
