@@ -22,6 +22,8 @@ jobs:
           kv="$(curl -sS -H "$auth" "$base/storage/kv/namespaces?per_page=100" | jq -r '.result[] | select(.title=="sim-sync") | .id')"
           echo "== First-version storage (KV) =="
           keys="$(curl -sS -H "$auth" "$base/storage/kv/namespaces/$kv/keys?limit=1000" | jq -r '.result[].name')"
+          echo "total keys:      $(echo "$keys" | grep -c . || true)"
+          echo "key types:       $(echo "$keys" | cut -d: -f1 | sort | uniq -c | xargs)"
           echo "user records:    $(echo "$keys" | grep -c '^user:' || true)"
           echo "profile records: $(echo "$keys" | grep -c '^profile:' || true)"
           n=0
@@ -39,3 +41,4 @@ jobs:
           q "SELECT count(*) AS users, sum(kv_copied) AS copied_from_kv FROM users"
           q "SELECT count(*) AS loadouts, sum(data LIKE '%[dim-loadout-group]%') AS group_records FROM loadouts"
           q "SELECT count(*) AS tags FROM tags"
+          q "SELECT count(*) AS config_rows FROM config"
